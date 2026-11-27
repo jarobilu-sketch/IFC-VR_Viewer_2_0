@@ -1,0 +1,1776 @@
+<!doctype html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>IFC VR Viewer 1.2.1</title>
+<style>
+  html,body{margin:0;height:100%;overflow:hidden;background:#1b1f27;font-family:system-ui,sans-serif;color:#e8eaed}
+  canvas{display:block}
+  #ui{position:fixed;top:12px;left:12px;width:340px;max-height:calc(100vh - 24px);overflow:auto;box-sizing:border-box;background:rgba(20,24,32,.92);padding:12px 14px;border-radius:10px;font-size:13px;line-height:1.45;z-index:5}
+  #ui h1{font-size:16px;margin:0 0 8px}
+  #ui input[type=file]{max-width:100%}
+  #status{margin-top:8px;color:#9fb4c8}
+  button{background:#2b3442;color:#e8eaed;border:1px solid #455166;border-radius:6px;padding:5px 9px;font-size:12px;cursor:pointer}
+  button:hover{background:#38445a}
+  button.on{background:#ff9a3c;color:#111;border-color:#ff9a3c}
+  .row{margin-top:8px;display:flex;gap:6px;flex-wrap:wrap}
+  details{margin-top:10px;border-top:1px solid rgba(255,255,255,.12);padding-top:8px}
+  summary{cursor:pointer;font-weight:600;color:#ff9a3c}
+  .small{font-size:12px;color:#aab}
+  .list{max-height:150px;overflow:auto;margin-top:6px;border:1px solid rgba(255,255,255,.1);border-radius:6px;padding:4px 6px}
+  .list label{display:flex;gap:6px;align-items:center;padding:1px 0;word-break:break-all}
+  .sl{display:grid;grid-template-columns:78px 1fr;gap:2px 6px;align-items:center;margin-top:4px}
+  .sl input[type=range]{width:100%}
+  .mrow{margin-top:8px;padding:6px 8px;border:1px solid rgba(255,255,255,.12);border-radius:6px}
+  .mhead{display:flex;gap:6px;align-items:center;word-break:break-all;font-weight:600}
+  .mrow details{margin-top:6px;padding-top:4px;border-top:none}
+  .mrow summary{font-weight:400;font-size:12px}
+  .mrow input[type=number]{width:62px;background:#11151b;color:#e8eaed;border:1px solid #455166;border-radius:4px;padding:2px 4px}
+  #search{width:100%;box-sizing:border-box;margin-top:6px;padding:5px 7px;border-radius:6px;border:1px solid #455166;background:#11151b;color:#e8eaed}
+  #results button{display:block;width:100%;text-align:left;margin-top:3px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  #snapOut{margin-top:5px;color:#7fd7ff;font-size:12px}
+  #coordOut{margin-top:6px;font-family:ui-monospace,Consolas,monospace;font-size:12px;color:#9fe0a8;user-select:text;white-space:pre-wrap;word-break:break-all}
+  select{background:#11151b;color:#e8eaed;border:1px solid #455166;border-radius:6px;padding:4px}
+  #info{position:fixed;top:12px;right:12px;bottom:12px;width:360px;overflow:auto;background:rgba(20,24,32,.92);padding:12px 14px;border-radius:10px;font-size:13px;display:none;z-index:5}
+  #info h2{font-size:15px;margin:14px 0 6px;color:#ff9a3c}
+  #info h2:first-child{margin-top:0}
+  #info table{width:100%;border-collapse:collapse}
+  #info td{padding:2px 4px;vertical-align:top;border-bottom:1px solid rgba(255,255,255,.07);word-break:break-word}
+  #info td:first-child{color:#9fb4c8;width:42%}
+  #pointPreview{position:fixed;display:none;pointer-events:none;background:rgba(18,22,30,.95);border:1px solid #00d8ff;border-radius:6px;padding:5px 8px;font:12px ui-monospace,monospace;color:#fff;z-index:7;white-space:nowrap}
+  #toastDesk{position:fixed;left:50%;bottom:70px;transform:translateX(-50%);background:rgba(20,24,32,.95);border:1px solid #ff9a3c;padding:7px 14px;border-radius:8px;font-size:14px;display:none;z-index:6;max-width:80vw}
+</style>
+<script type="importmap">
+{
+  "imports": {
+    "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js",
+    "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/"
+  }
+}
+</script>
+</head>
+<body>
+<div id="ui">
+  <h1>IFC VR Viewer 1.2.1</h1>
+  <div class="small">IFC laden (ersetzt alle geladenen Modelle)</div>
+  <input type="file" id="file" accept=".ifc">
+  <div id="status">Bitte eine IFC-Datei wählen.</div>
+  <div class="row">
+    <button id="btnAxis" title="Falls das Modell auf der Seite liegt">Oben = Y (umschalten)</button>
+    <button id="btnReset">Ansicht zurücksetzen</button>
+  </div>
+
+  <details open>
+    <summary>Modelle</summary>
+    <div class="small" style="margin-top:4px">Weitere IFC-Dateien hinzufügen. Sie werden anhand ihrer Originalkoordinaten zum ersten Modell positioniert.</div>
+    <input type="file" id="fileAdd" accept=".ifc" multiple style="margin-top:6px">
+    <div id="modelList"></div>
+  </details>
+
+  <details open>
+    <summary>Messen und Koordinaten</summary>
+    <div class="row" id="mModes"></div>
+    <div class="row">
+      <button id="mFinish">Messung abschliessen (Esc)</button>
+      <button id="mClear">Alle löschen</button>
+    </div>
+    <div class="row"><label class="small">Punktfang <select id="snapMode"><option value="auto">Auto: Ecke / Kante / Fläche</option><option value="vertex">Eckpunkt</option><option value="edge">Kante</option><option value="surface">Oberfläche</option><option value="off">Aus</option></select></label></div><div id="snapOut">Punktfang: Auto</div>
+      <div class="small" style="margin-top:6px">Distanz: Punkte anklicken, Kette möglich. Fläche: mind. 3 Punkte. Koordinate: Punkt anklicken (IFC-Originalkoordinaten in m). Rücktaste = letzten Punkt entfernen.</div>
+    <div id="coordOut"></div>
+    <div class="row"><button id="coordCsv">Mess- und Absteckpunkte CSV</button><button id="vertexCsv">Eckpunkte Auswahl CSV</button></div>
+    <div class="small">Eckpunktexport: doppelte Mesh-Punkte werden mit 1 mm Toleranz entfernt. Vor der Absteckung Koordinatensystem und Höhenbezug mit einem Referenzpunkt kontrollieren.</div>
+  </details>
+
+  <details>
+    <summary>Schnittbox</summary>
+    <label class="small"><input type="checkbox" id="clipOn"> Schnittbox aktiv</label>
+    <div class="row">
+      <button id="clipAlign">An Fläche ausrichten</button>
+      <button id="clipReset">Ausrichtung zurücksetzen</button>
+    </div>
+    <div id="clipBox"></div>
+    <div class="small">Zeigt nur den Bereich zwischen den Reglern (blauer Rahmen). «An Fläche ausrichten»: dann eine Oberfläche im Modell anklicken. Die Box richtet sich an dieser Fläche aus: Z = Tiefe senkrecht zur Fläche (Regler «Z bis» schneidet Schicht für Schicht in das Bauteil), X = entlang der Fläche. Das Ausrichten geht am PC, der Schnitt bleibt auch in VR aktiv.</div>
+  </details>
+
+  <details>
+    <summary>Ein- und ausblenden</summary>
+    <div class="small" id="visInfo"></div>
+    <div class="row"><b>Typ</b>
+      <button id="typeAllOn">alle an</button><button id="typeAllOff">alle aus</button></div>
+    <div class="list" id="typeList"></div>
+    <div class="row"><b>Geschoss</b>
+      <button id="storeyAllOn">alle an</button><button id="storeyAllOff">alle aus</button></div>
+    <div class="list" id="storeyList"></div>
+    <div class="row">
+      <button id="hideSel">Auswahl ausblenden</button>
+      <button id="showAll">Alles einblenden</button>
+    </div>
+  </details>
+
+  <details>
+    <summary>Suche</summary>
+    <input id="search" type="text" placeholder="Name oder GlobalId (mind. 2 Zeichen)">
+    <div class="small" id="searchInfo"></div>
+    <div class="row">
+      <button id="isoMatches">Treffer isolieren</button>
+      <button id="isoOff">Isolation aufheben</button>
+    </div>
+    <div id="results"></div>
+  </details>
+
+  <details><summary>Projekt und Ansichten</summary><div class="row"><button id="projectSave">Projektzustand speichern</button><button id="projectLoadBtn">Projektzustand laden</button><input type="file" id="projectLoad" accept=".json" hidden></div><div class="row"><button id="viewSave">Ansicht speichern</button><select id="viewList"><option value="">Ansicht wählen</option></select><button id="viewGo">Aufrufen</button><button id="viewDelete">Löschen</button></div><div class="small">Speichert Versätze, Filter, Schnittbox, Messungen und Ansichten. IFC-Dateien werden nicht eingebettet.</div></details>
+  <details>
+    <summary>CSV-Export</summary>
+    <div class="row">
+      <select id="csvScope">
+        <option value="visible">Sichtbare Bauteile</option>
+        <option value="all">Alle Bauteile</option>
+        <option value="selected">Gewähltes Bauteil</option>
+      </select>
+      <button id="csvBtn">CSV herunterladen</button>
+    </div>
+    <div class="small" style="margin-top:6px">Trennzeichen «;» (UTF-8). Spalten: Modell, Basisdaten und alle Property Sets und Mengen als «Set.Eigenschaft».</div>
+  </details>
+
+  <details>
+    <summary>Bedienung</summary>
+    <div class="small">
+      Erst IFC laden, dann unten «ENTER VR».<br>
+      <b>VR links:</b> Stick = gehen (Klick = schneller), Trigger auf Bauteil = Eigenschaften. X = Messmodus wechseln (Aus, Distanz, Fläche, Koordinate), Y = Messungen löschen.<br>
+      <b>VR rechts:</b> Trigger = Drehpunkt setzen (bzw. Messpunkt im Messmodus), Stick links/rechts = um Drehpunkt drehen, hoch/runter = Höhe, Grip = Drehpunkt löschen (im Messmodus: Messung abschliessen). A = nächste Seite, B = Panel an/aus.<br>
+      <b>Desktop:</b> Ziehen = Orbit, Klick = Drehpunkt und Eigenschaften (im Messmodus: Messpunkt).
+    </div>
+  </details>
+</div>
+<div id="info"></div>
+<div id="toastDesk"></div>
+<div id="pointPreview"></div>
+
+<script type="module">
+import * as THREE from 'three';
+import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+import { VRButton } from 'three/addons/webxr/VRButton.js';
+import { XRControllerModelFactory } from 'three/addons/webxr/XRControllerModelFactory.js';
+import * as WebIFC from 'https://cdn.jsdelivr.net/npm/web-ifc@0.0.57/web-ifc-api.js';
+
+const WEBIFC_BASE = 'https://cdn.jsdelivr.net/npm/web-ifc@0.0.57/';
+
+// ---- pure helpers (werden separat getestet) ----
+function polygonArea(pts) {
+  // Newell-Verfahren: Fläche eines (annähernd ebenen) 3D-Polygons
+  const n = pts.length;
+  if (n < 3) return 0;
+  let nx = 0, ny = 0, nz = 0;
+  for (let i = 0; i < n; i++) {
+    const a = pts[i], b = pts[(i + 1) % n];
+    nx += (a.y - b.y) * (a.z + b.z);
+    ny += (a.z - b.z) * (a.x + b.x);
+    nz += (a.x - b.x) * (a.y + b.y);
+  }
+  return 0.5 * Math.hypot(nx, ny, nz);
+}
+function csvCell(v) {
+  let s = v === null || v === undefined ? '' : String(v);
+  s = s.replace(/\r?\n/g, ' ');
+  // Schutz vor Formel-Injektion in Excel
+  if (/^[=+@\t\r]/.test(s) || (/^-/.test(s) && !/^-?[\d.,]/.test(s))) s = "'" + s;
+  if (/[;"]/.test(s)) s = '"' + s.replace(/"/g, '""') + '"';
+  return s;
+}
+function clipConstants(lo, hi) {
+  // Ebene mit Normale +Achse behält Punkte >= lo, Ebene mit Normale -Achse behält Punkte <= hi
+  return { minConst: -lo, maxConst: hi };
+}
+function basisFromNormal(n) {
+  // Orthonormale Basis der Schnittbox: z = Flächennormale, x = horizontal entlang der Fläche,
+  // y = z × x. Bei (fast) waagrechten Flächen bleibt x = Weltachse X.
+  const len = Math.hypot(n.x, n.y, n.z) || 1;
+  const z = { x: n.x / len, y: n.y / len, z: n.z / len };
+  let x;
+  if (Math.abs(z.y) > 0.999) {
+    x = { x: 1, y: 0, z: 0 };
+  } else {
+    const l = Math.hypot(z.z, z.x);
+    x = { x: z.z / l, y: 0, z: -z.x / l }; // (0,1,0) × z, normiert
+  }
+  const y = { x: z.y * x.z - z.z * x.y, y: z.z * x.x - z.x * x.z, z: z.x * x.y - z.y * x.x };
+  return { x, y, z };
+}
+function modelOffsetFromSamples(samples, tol) {
+  // Verschiebung eines Modells aus mehreren Stichproben (je [x,y,z]); nur gültig, wenn alle übereinstimmen
+  if (!samples.length) return null;
+  const s0 = samples[0];
+  for (const s of samples) {
+    if (Math.hypot(s[0] - s0[0], s[1] - s0[1], s[2] - s0[2]) > tol) return null;
+  }
+  return { x: s0[0], y: s0[1], z: s0[2] };
+}
+function placementOffset(modelOffset, frameOffset, manualWeb) {
+  // Position eines Modells relativ zum Bezugsmodell (alles im web-ifc-Raum)
+  const p = { x: 0, y: 0, z: 0 };
+  if (modelOffset && frameOffset) {
+    p.x = modelOffset.x - frameOffset.x;
+    p.y = modelOffset.y - frameOffset.y;
+    p.z = modelOffset.z - frameOffset.z;
+  }
+  return { x: p.x + manualWeb.x, y: p.y + manualWeb.y, z: p.z + manualWeb.z };
+}
+function ifcToWeb(v, upY) {
+  // Inverse zu toIfc: IFC (X,Y,Z) -> web-ifc-Raum
+  return upY ? { x: v.x, y: v.z, z: -v.y } : { x: v.x, y: v.y, z: v.z };
+}
+// ---- Ende pure helpers ----
+
+// ---------- DOM ----------
+const $ = (id) => document.getElementById(id);
+const elStatus = $('status');
+const elInfo = $('info');
+const setStatus = (t) => { elStatus.textContent = t; };
+const tick = () => new Promise((r) => setTimeout(r, 0));
+
+// ---------- Three.js Grundaufbau ----------
+const isQuest=/OculusBrowser|Quest/i.test(navigator.userAgent);
+const renderer=new THREE.WebGLRenderer({antialias:!isQuest,powerPreference:'high-performance'});
+renderer.setPixelRatio(Math.min(window.devicePixelRatio,isQuest?1.25:1.75));
+renderer.xr.setFramebufferScaleFactor(isQuest?0.8:1.0);
+renderer.setSize(window.innerWidth, window.innerHeight);
+renderer.xr.enabled = true;
+renderer.localClippingEnabled = true;
+document.body.appendChild(renderer.domElement);
+document.body.appendChild(VRButton.createButton(renderer));
+
+const scene = new THREE.Scene();
+scene.background = new THREE.Color(0x87a7c4);
+
+const camera = new THREE.PerspectiveCamera(60, window.innerWidth / window.innerHeight, 0.05, 3000);
+camera.position.set(15, 12, 15);
+
+// "Rig": Kamera + Controller hängen daran, damit wir uns in VR bewegen können
+const rig = new THREE.Group();
+rig.add(camera);
+scene.add(rig);
+
+scene.add(new THREE.HemisphereLight(0xffffff, 0x445566, 1.1));
+const sun = new THREE.DirectionalLight(0xffffff, 1.2);
+sun.position.set(30, 60, 20);
+scene.add(sun);
+
+const controls = new OrbitControls(camera, renderer.domElement);
+controls.enableDamping = true;
+
+window.addEventListener('resize', () => {
+  camera.aspect = window.innerWidth / window.innerHeight;
+  camera.updateProjectionMatrix();
+  renderer.setSize(window.innerWidth, window.innerHeight);
+});
+
+// ---------- Hinweis-Einblendung (Desktop + VR) ----------
+const toastCanvas = document.createElement('canvas');
+toastCanvas.width = 768; toastCanvas.height = 128;
+const toastTex = new THREE.CanvasTexture(toastCanvas);
+toastTex.colorSpace = THREE.SRGBColorSpace;
+const toastMesh = new THREE.Mesh(
+  new THREE.PlaneGeometry(0.45, 0.075),
+  new THREE.MeshBasicMaterial({ map: toastTex, transparent: true, depthTest: false }),
+);
+toastMesh.position.set(0, -0.18, -0.7);
+toastMesh.renderOrder = 1000;
+toastMesh.visible = false;
+camera.add(toastMesh);
+let toastUntil = 0;
+let toastTimer = null;
+
+function toast(text, ms = 2500) {
+  const t = $('toastDesk');
+  t.textContent = text;
+  t.style.display = 'block';
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => { t.style.display = 'none'; }, ms);
+
+  const c = toastCanvas.getContext('2d');
+  c.clearRect(0, 0, 768, 128);
+  c.fillStyle = 'rgba(18,22,30,0.92)';
+  c.fillRect(0, 0, 768, 128);
+  c.strokeStyle = '#ff9a3c'; c.lineWidth = 6;
+  c.strokeRect(3, 3, 762, 122);
+  let size = 52;
+  c.font = `bold ${size}px sans-serif`;
+  while (c.measureText(text).width > 730 && size > 18) { size -= 2; c.font = `bold ${size}px sans-serif`; }
+  c.fillStyle = '#fff'; c.textAlign = 'center'; c.textBaseline = 'middle';
+  c.fillText(text, 384, 66);
+  toastTex.needsUpdate = true;
+  toastMesh.visible = renderer.xr.isPresenting;
+  toastUntil = performance.now() + ms;
+}
+
+// ---------- Schnittebenen ----------
+const BIG = 1e9;
+const clipPlanes = [
+  new THREE.Plane(new THREE.Vector3(1, 0, 0), BIG), new THREE.Plane(new THREE.Vector3(-1, 0, 0), BIG),
+  new THREE.Plane(new THREE.Vector3(0, 1, 0), BIG), new THREE.Plane(new THREE.Vector3(0, -1, 0), BIG),
+  new THREE.Plane(new THREE.Vector3(0, 0, 1), BIG), new THREE.Plane(new THREE.Vector3(0, 0, -1), BIG),
+];
+
+// ---------- IFC-Zustand (mehrere Modelle) ----------
+// Ein Modell: {idx, name, file, mid, group, elements: Map(expressID -> el), relMap, psetCache,
+//              offset, offsetState, shown, manual, ...}
+// Ein Bauteil (el): {m, id, meshes: [Mesh], info}
+const ifcApi = new WebIFC.IfcAPI();
+let ifcReady = false;
+const models = [];
+let els = [];                      // alle Bauteile aller Modelle
+let nextIdx = 1;
+const modelRoot = new THREE.Group();   // trägt Ausrichtung (Y/Z oben) und Zentrierung
+scene.add(modelRoot);
+const startPos = new THREE.Vector3();
+const materialCache = new Map();
+let typeVis = new Map();         // typeName -> bool
+let storeyVis = new Map();       // Geschossname -> bool
+const hidden = new Set();          // el
+let isolate = null;                // Set(el) oder null
+let frameOffset = null;            // Verschiebung des Bezugsmodells (COORDINATE_TO_ORIGIN), web-ifc-Raum
+let frameDefined = false;
+
+const hasModel = () => models.length > 0;
+function rebuildEls() { els = []; for (const m of models) for (const el of m.elements.values()) els.push(el); }
+
+async function initIfc() {
+  if (ifcReady) return;
+  ifcApi.SetWasmPath(WEBIFC_BASE, true);
+  await ifcApi.Init();
+  ifcReady = true;
+}
+
+function getMaterial(c) {
+  const key = [c.x, c.y, c.z, c.w].map((v) => v.toFixed(3)).join('_');
+  let m = materialCache.get(key);
+  if (!m) {
+    m = new THREE.MeshStandardMaterial({
+      color: new THREE.Color(c.x, c.y, c.z),
+      opacity: c.w,
+      transparent: c.w < 1,
+      side: THREE.DoubleSide,
+      roughness: 0.85,
+      metalness: 0.0,
+      clippingPlanes: clipPlanes,
+    });
+    materialCache.set(key, m);
+  }
+  return m;
+}
+
+// ---------- Ausrichtung, Zentrierung, Drehpunkt ----------
+// web-ifc liefert die Geometrie bereits Y-oben (wie Three.js). Falls ein Modell
+// trotzdem auf der Seite liegt, lässt sich mit dem Button auf «Z oben» umschalten.
+let upAxis = 'y';
+const modelBox = new THREE.Box3();
+
+function recomputeBox() {
+  modelRoot.updateMatrixWorld(true);
+  modelBox.makeEmpty();
+  for (const m of models) if (m.shown) modelBox.expandByObject(m.group);
+}
+
+function placeModel(m) {
+  const mv = ifcToWeb(m.manual, upAxis === 'y');
+  const p = placementOffset(m.offset, frameOffset, mv);
+  m.group.position.set(p.x, p.y, p.z);
+  m.group.updateMatrixWorld(true);
+}
+
+function applyOrientation() {
+  if (!hasModel()) return;
+  modelRoot.position.set(0, 0, 0);
+  modelRoot.rotation.set(upAxis === 'z' ? -Math.PI / 2 : 0, 0, 0);
+  models.forEach(placeModel);
+  recomputeBox();
+  const c = modelBox.getCenter(new THREE.Vector3());
+  // Modelle mittig (X/Z) auf den Ursprung setzen, Unterkante auf Höhe 0
+  modelRoot.position.set(-c.x, -modelBox.min.y, -c.z);
+  recomputeBox();
+  clearPivot();
+  clearMeasures();
+  resetClip();
+  frameModel();
+}
+
+function frameModel() {
+  if (!hasModel() || modelBox.isEmpty()) return;
+  const size = modelBox.getSize(new THREE.Vector3());
+  const center = modelBox.getCenter(new THREE.Vector3());
+  const dist = Math.max(size.x, size.y, size.z) * 1.3 + 5;
+  tween = null;
+  camera.far = Math.max(3000, size.length() * 4);
+  camera.updateProjectionMatrix();
+  camera.position.set(center.x + dist * 0.7, center.y + dist * 0.45, center.z + dist * 0.7);
+  controls.target.copy(center);
+  controls.update();
+  // VR-Start: vor dem Modell auf Bodenhöhe, Blick zum Modell
+  startPos.set(center.x, 0, modelBox.max.z + 4);
+}
+
+function zoomToBox(box) {
+  if (renderer.xr.isPresenting || box.isEmpty()) return;
+  const c = box.getCenter(new THREE.Vector3());
+  const s = box.getSize(new THREE.Vector3()).length();
+  const dir = camera.position.clone().sub(controls.target);
+  if (dir.lengthSq() < 1e-6) dir.set(1, 0.5, 1);
+  dir.normalize();
+  camera.position.copy(c).addScaledVector(dir, Math.max(s * 1.5, 1.5));
+  controls.target.copy(c);
+  tween = null;
+  controls.update();
+}
+
+let pivot = null; // THREE.Vector3 oder null
+const pivotMarker = new THREE.Mesh(
+  new THREE.SphereGeometry(1, 16, 12),
+  new THREE.MeshBasicMaterial({ color: 0x00b8ff, transparent: true, opacity: 0.9, depthTest: false }),
+);
+pivotMarker.renderOrder = 998;
+pivotMarker.visible = false;
+scene.add(pivotMarker);
+
+function setPivot(p) {
+  pivot = p.clone();
+  pivotMarker.position.copy(pivot);
+  pivotMarker.visible = true;
+}
+function clearPivot() {
+  pivot = null;
+  pivotMarker.visible = false;
+}
+
+// sanfter Übergang des Orbit-Zentrums am PC
+let tween = null;
+function flyTargetTo(p) {
+  tween = { from: controls.target.clone(), to: p.clone(), t: 0 };
+}
+
+$('btnAxis').addEventListener('click', () => {
+  upAxis = upAxis === 'y' ? 'z' : 'y';
+  $('btnAxis').textContent = 'Oben = ' + upAxis.toUpperCase() + ' (umschalten)';
+  applyOrientation(); // der Offset bleibt gültig, toIfc() berücksichtigt upAxis
+});
+$('btnReset').addEventListener('click', () => { if (hasModel()) frameModel(); });
+
+// ---------- Schnittbox-UI ----------
+const clipSliders = {};
+(function buildClipUi() {
+  const box = $('clipBox');
+  [['x', 'X (entlang)'], ['y', 'Y (hoch)'], ['z', 'Z (Tiefe)']].forEach(([a, label]) => {
+    const wrap = document.createElement('div');
+    wrap.className = 'sl';
+    ['min', 'max'].forEach((k) => {
+      const l = document.createElement('span');
+      l.textContent = `${label} ${k === 'min' ? 'von' : 'bis'}`;
+      const s = document.createElement('input');
+      s.type = 'range'; s.min = '0'; s.max = '1000';
+      s.value = k === 'min' ? '0' : '1000';
+      clipSliders[a + k] = s;
+      s.addEventListener('input', () => {
+        const lo = clipSliders[a + 'min'], hi = clipSliders[a + 'max'];
+        if (+lo.value > +hi.value) { if (k === 'min') hi.value = lo.value; else lo.value = hi.value; }
+        updateClip();
+      });
+      wrap.append(l, s);
+    });
+    box.appendChild(wrap);
+  });
+  $('clipOn').addEventListener('change', updateClip);
+})();
+
+// Die Schnittbox hat drei Achsen (Standard: Weltachsen). Mit «An Fläche ausrichten» werden sie
+// aus der Normale einer angeklickten Fläche bestimmt. Die Regler laufen entlang dieser Achsen
+// über die Ausdehnung der Modelle.
+const clipAxes = [new THREE.Vector3(1, 0, 0), new THREE.Vector3(0, 1, 0), new THREE.Vector3(0, 0, 1)];
+const clipRange = [[0, 1], [0, 1], [0, 1]];
+let clipPickMode = false;
+
+const clipHelper = new THREE.LineSegments(
+  new THREE.BufferGeometry(),
+  new THREE.LineBasicMaterial({ color: 0x00b8ff, transparent: true, opacity: 0.85, depthTest: false }),
+);
+clipHelper.renderOrder = 996;
+clipHelper.frustumCulled = false;
+clipHelper.visible = false;
+scene.add(clipHelper);
+
+function recomputeClipRanges() {
+  if (modelBox.isEmpty()) return;
+  const { min, max } = modelBox;
+  const corners = [];
+  for (const x of [min.x, max.x]) for (const y of [min.y, max.y]) for (const z of [min.z, max.z]) corners.push(new THREE.Vector3(x, y, z));
+  clipAxes.forEach((ax, i) => {
+    let lo = Infinity, hi = -Infinity;
+    for (const c of corners) { const d = c.dot(ax); if (d < lo) lo = d; if (d > hi) hi = d; }
+    clipRange[i] = [lo, hi];
+  });
+}
+
+function resetClipSliders() {
+  ['x', 'y', 'z'].forEach((a) => { clipSliders[a + 'min'].value = '0'; clipSliders[a + 'max'].value = '1000'; });
+}
+
+function resetClip() {
+  clipAxes[0].set(1, 0, 0); clipAxes[1].set(0, 1, 0); clipAxes[2].set(0, 0, 1);
+  resetClipSliders();
+  recomputeClipRanges();
+  updateClip();
+}
+
+function updateClipHelper(on, los, his) {
+  clipHelper.visible = !!on;
+  if (!on) return;
+  const corner = (idx) => {
+    const p = new THREE.Vector3();
+    [4, 2, 1].forEach((bit, i) => p.addScaledVector(clipAxes[i], idx & bit ? his[i] : los[i]));
+    return p;
+  };
+  const arr = [];
+  for (let idx = 0; idx < 8; idx++) {
+    for (const bit of [4, 2, 1]) {
+      if (!(idx & bit)) {
+        const a = corner(idx), b = corner(idx | bit);
+        arr.push(a.x, a.y, a.z, b.x, b.y, b.z);
+      }
+    }
+  }
+  clipHelper.geometry.dispose();
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.Float32BufferAttribute(arr, 3));
+  clipHelper.geometry = geo;
+}
+
+function updateClip() {
+  const on = $('clipOn').checked && hasModel();
+  const los = [], his = [];
+  ['x', 'y', 'z'].forEach((a, i) => {
+    let lo = -BIG, hi = BIG;
+    if (on) {
+      const [rmin, rmax] = clipRange[i];
+      lo = rmin + (rmax - rmin) * (+clipSliders[a + 'min'].value / 1000) - 0.001;
+      hi = rmin + (rmax - rmin) * (+clipSliders[a + 'max'].value / 1000) + 0.001;
+    }
+    los.push(lo); his.push(hi);
+    const { minConst, maxConst } = clipConstants(lo, hi);
+    clipPlanes[2 * i].normal.copy(clipAxes[i]);
+    clipPlanes[2 * i + 1].normal.copy(clipAxes[i]).negate();
+    clipPlanes[2 * i].constant = on ? minConst : BIG;
+    clipPlanes[2 * i + 1].constant = on ? maxConst : BIG;
+  });
+  updateClipHelper(on, los, his);
+}
+
+function setClipPick(on) {
+  clipPickMode = on;
+  $('clipAlign').classList.toggle('on', on);
+  if (on) toast('Fläche anklicken, an der die Schnittbox ausgerichtet wird', 4000);
+}
+
+function alignClipToHit(hit, rayDir) {
+  const nm = new THREE.Matrix3().getNormalMatrix(hit.object.matrixWorld);
+  const n = hit.face.normal.clone().applyMatrix3(nm).normalize();
+  if (n.dot(rayDir) > 0) n.negate(); // Normale zeigt zum Betrachter
+  const b = basisFromNormal(n);
+  clipAxes[0].set(b.x.x, b.x.y, b.x.z);
+  clipAxes[1].set(b.y.x, b.y.y, b.y.z);
+  clipAxes[2].set(b.z.x, b.z.y, b.z.z);
+  resetClipSliders();
+  recomputeClipRanges();
+  $('clipOn').checked = true;
+  updateClip();
+  setClipPick(false);
+  toast('Schnittbox an Fläche ausgerichtet');
+}
+
+$('clipAlign').addEventListener('click', () => {
+  if (!hasModel()) { toast('Erst ein Modell laden'); return; }
+  setClipPick(!clipPickMode);
+});
+$('clipReset').addEventListener('click', () => { setClipPick(false); resetClip(); toast('Schnittbox: Weltachsen'); });
+
+// ---------- Koordinaten (Originalkoordinaten der IFC) ----------
+// Jedes Modell wird mit COORDINATE_TO_ORIGIN geladen (genau, kein Zittern bei grossen Koordinaten).
+// Die Verschiebung eines Modells ermitteln wir, indem wir dieselben Bauteile in einer zweiten,
+// unverschobenen Instanz vergleichen. Aus den Verschiebungen ergibt sich die Lage der Modelle
+// zueinander. Das erste Modell ist das Bezugsmodell.
+function firstTranslation(flat) {
+  try {
+    const g = flat.geometries;
+    if (!g || g.size() === 0) return null;
+    const t = g.get(0).flatTransformation;
+    return [t[12], t[13], t[14]];
+  } finally {
+    try { flat.delete(); } catch (e) { /* ignorieren */ }
+  }
+}
+
+async function ensureOffset(m) {
+  if (m.offsetState !== 'unknown') return m.offset;
+  setStatus(`Berechne Originalkoordinaten (${m.name}) …`);
+  await tick();
+  let m2 = -1;
+  try {
+    const data = new Uint8Array(await m.file.arrayBuffer());
+    m2 = ifcApi.OpenModel(data, { COORDINATE_TO_ORIGIN: false });
+    const samples = [];
+    let tried = 0;
+    for (const id of m.elements.keys()) {
+      if (tried++ > 30 || samples.length >= 3) break;
+      const a = firstTranslation(ifcApi.GetFlatMesh(m.mid, id));
+      const b = firstTranslation(ifcApi.GetFlatMesh(m2, id));
+      if (a && b) samples.push([b[0]-a[0],b[1]-a[1],b[2]-a[2]]);
+    }
+    const o = modelOffsetFromSamples(samples, 1e-4);
+    if (o) { m.offset = new THREE.Vector3(o.x, o.y, o.z); m.offsetState = 'ok'; } else { m.offsetState = 'failed'; }
+  } catch (e) {
+    console.warn('Offset konnte nicht ermittelt werden', e);
+    m.offsetState = 'failed';
+  } finally {
+    if (m2 >= 0) { try { ifcApi.CloseModel(m2); } catch (e) { /* ignorieren */ } }
+  }
+  buildModelList();
+  setStatus(summaryText());
+  return m.offset;
+}
+
+async function ensureFrame() {
+  if (frameDefined) return;
+  const fm = models[0];
+  if (!fm) return;
+  await ensureOffset(fm);
+  frameOffset = fm.offset ? fm.offset.clone() : null;
+  frameDefined = true;
+}
+
+function toIfc(world) {
+  const v = modelRoot.worldToLocal(world.clone()); // web-ifc-Raum des Bezugsmodells
+  if (frameOffset) v.add(frameOffset);
+  // web-ifc liefert Y-oben: IFC (X,Y,Z) = (x, -z, y). Bei «Z oben» ist der Raum bereits IFC.
+  return upAxis === 'y' ? new THREE.Vector3(v.x, -v.z, v.y) : v;
+}
+
+function coordText(world) {
+  const p = toIfc(world);
+  const f = (n) => n.toFixed(3);
+  return `X ${f(p.x)}  Y ${f(p.y)}  Z ${f(p.z)}` + (frameOffset ? '' : ' (lokal)');
+}
+
+// ---------- Punktfang ----------
+let lastSnapKind='Oberfläche';
+const snapMarker=new THREE.Mesh(new THREE.SphereGeometry(1,12,8),new THREE.MeshBasicMaterial({color:0x00ffff,depthTest:false}));snapMarker.visible=false;snapMarker.renderOrder=1001;scene.add(snapMarker);
+function closestSeg(p,a,b){const ab=b.clone().sub(a),d=ab.lengthSq();if(!d)return a.clone();return a.clone().addScaledVector(ab,THREE.MathUtils.clamp(p.clone().sub(a).dot(ab)/d,0,1));}
+function snappedPoint(hit){const mode=$('snapMode').value;if(mode==='off'||mode==='surface'||!hit.face){lastSnapKind='Oberfläche';return hit.point.clone();}const pos=hit.object.geometry.getAttribute('position'),idx=hit.object.geometry.index,fi=hit.faceIndex*3,ids=idx?[idx.getX(fi),idx.getX(fi+1),idx.getX(fi+2)]:[fi,fi+1,fi+2],v=ids.map(i=>new THREE.Vector3().fromBufferAttribute(pos,i).applyMatrix4(hit.object.matrixWorld));const vv=v.map(p=>({p,d:p.distanceTo(hit.point),k:'Eckpunkt'})).sort((a,b)=>a.d-b.d)[0],ee=[[0,1],[1,2],[2,0]].map(e=>{const p=closestSeg(hit.point,v[e[0]],v[e[1]]);return{p,d:p.distanceTo(hit.point),k:'Kante'}}).sort((a,b)=>a.d-b.d)[0];const cam=renderer.xr.isPresenting?renderer.xr.getCamera():camera;cam.getWorldPosition(_camPos);const tol=THREE.MathUtils.clamp(_camPos.distanceTo(hit.point)*.012,.015,.2);let c={p:hit.point.clone(),k:'Oberfläche'};if(mode==='vertex')c=vv;else if(mode==='edge')c=ee;else if(vv.d<=tol)c=vv;else if(ee.d<=tol)c=ee;lastSnapKind=c.k;return c.p.clone();}
+function showSnap(p){snapMarker.position.copy(p);snapMarker.visible=true;const cam=renderer.xr.isPresenting?renderer.xr.getCamera():camera;cam.getWorldPosition(_camPos);snapMarker.scale.setScalar(THREE.MathUtils.clamp(_camPos.distanceTo(p)*.006,.01,.12));$('snapOut').textContent='Punktfang: '+lastSnapKind;setTimeout(()=>snapMarker.visible=false,900);}
+$('snapMode').addEventListener('change',()=>$('snapOut').textContent='Punktfang: '+$('snapMode').selectedOptions[0].textContent);
+
+// ---------- Messen ----------
+const measureRoot = new THREE.Group();
+scene.add(measureRoot);
+const measures = [];
+let current = null;
+let measureMode = 'none';
+const MODES = [
+  ['none', 'Aus (Auswahl)'], ['dist', 'Distanz'], ['area', 'Fläche'], ['coord', 'Koordinate'],
+];
+const sphereGeo = new THREE.SphereGeometry(1, 12, 8);
+const pointMat = new THREE.MeshBasicMaterial({ color: 0xff3d00, depthTest: false });
+const lineMat = new THREE.LineBasicMaterial({ color: 0xffa500, depthTest: false });
+
+(function buildModeButtons() {
+  const row = $('mModes');
+  MODES.forEach(([key, label]) => {
+    const b = document.createElement('button');
+    b.textContent = label;
+    b.dataset.mode = key;
+    b.addEventListener('click', () => setMeasureMode(key));
+    row.appendChild(b);
+  });
+  setMeasureMode('none', true);
+})();
+
+function setMeasureMode(mode, silent) {
+  measureMode = mode;
+  current = null;
+  document.querySelectorAll('#mModes button').forEach((b) => b.classList.toggle('on', b.dataset.mode === mode));
+  if (!silent) toast('Messmodus: ' + MODES.find((m) => m[0] === mode)[1]);
+}
+function cycleMeasureMode() {
+  const i = MODES.findIndex((m) => m[0] === measureMode);
+  setMeasureMode(MODES[(i + 1) % MODES.length][0]);
+}
+
+function makeLabel(text) {
+  const cv = document.createElement('canvas');
+  cv.width = 768; cv.height = 128;
+  const c = cv.getContext('2d');
+  c.fillStyle = 'rgba(18,22,30,0.9)';
+  c.fillRect(0, 0, 768, 128);
+  c.strokeStyle = '#ff9a3c'; c.lineWidth = 5;
+  c.strokeRect(3, 3, 762, 122);
+  let size = 56;
+  c.font = `bold ${size}px sans-serif`;
+  while (c.measureText(text).width > 730 && size > 16) { size -= 2; c.font = `bold ${size}px sans-serif`; }
+  c.fillStyle = '#fff'; c.textAlign = 'center'; c.textBaseline = 'middle';
+  c.fillText(text, 384, 66);
+  const tex = new THREE.CanvasTexture(cv);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: tex, depthTest: false, transparent: true }));
+  sp.renderOrder = 999;
+  sp.userData.label = true;
+  return sp;
+}
+
+function disposeGroup(g) {
+  g.children.forEach((o) => {
+    if (o.userData.label) { o.material.map.dispose(); o.material.dispose(); }
+    else if (o.isLine && o.geometry) o.geometry.dispose();
+  });
+  g.clear();
+}
+
+function lineFrom(pts, loop) {
+  const geo = new THREE.BufferGeometry().setFromPoints(pts);
+  return loop ? new THREE.LineLoop(geo, lineMat) : new THREE.Line(geo, lineMat);
+}
+function addLabel(g, text, pos) {
+  const s = makeLabel(text);
+  s.position.copy(pos);
+  g.add(s);
+}
+
+function rebuildMeasure(m) {
+  disposeGroup(m.group);
+  const g = m.group;
+  const pts = m.pts;
+  pts.forEach((p) => {
+    const s = new THREE.Mesh(sphereGeo, pointMat);
+    s.position.copy(p);
+    s.renderOrder = 997;
+    s.userData.pt = true;
+    g.add(s);
+  });
+  if (m.type === 'dist' && pts.length >= 2) {
+    g.add(lineFrom(pts, false));
+    let total = 0;
+    for (let i = 1; i < pts.length; i++) {
+      const a = pts[i - 1], b = pts[i];
+      const d = a.distanceTo(b);
+      total += d;
+      const dh = Math.abs(b.y - a.y);
+      const hz = Math.hypot(b.x - a.x, b.z - a.z);
+      addLabel(g, `${d.toFixed(3)} m  (Δh ${dh.toFixed(3)}, horiz. ${hz.toFixed(3)})`, a.clone().add(b).multiplyScalar(0.5));
+    }
+    if (pts.length > 2) addLabel(g, `Σ ${total.toFixed(3)} m`, pts[pts.length - 1].clone().add(new THREE.Vector3(0, 0.3, 0)));
+  } else if (m.type === 'area') {
+    if (pts.length === 2) {
+      g.add(lineFrom(pts, false));
+    } else if (pts.length >= 3) {
+      g.add(lineFrom(pts, true));
+      let per = 0;
+      for (let i = 0; i < pts.length; i++) per += pts[i].distanceTo(pts[(i + 1) % pts.length]);
+      const cen = pts.reduce((acc, p) => acc.add(p), new THREE.Vector3()).multiplyScalar(1 / pts.length);
+      addLabel(g, `${polygonArea(pts).toFixed(3)} m²  (Umfang ${per.toFixed(2)} m)`, cen);
+    }
+  } else if (m.type === 'coord' && pts.length === 1) {
+    addLabel(g, coordText(pts[0]), pts[0].clone().add(new THREE.Vector3(0, 0.25, 0)));
+  }
+  updateCoordOut();
+}
+
+function updateCoordOut() {
+  const lines = measures.filter((m) => m.type === 'coord' && m.pts.length).map((m, i) => `${i + 1}: ${coordText(m.pts[0])}`);
+  $('coordOut').textContent = lines.join('\n');
+}
+
+function addMeasurePoint(p, meta = {}) {
+  if (!hasModel() || measureMode === 'none') return;
+  if (!current || current.type !== measureMode) {
+    current = { type: measureMode, pts: [], meta: [], group: new THREE.Group() };
+    measures.push(current);
+    measureRoot.add(current.group);
+  }
+  const m = current;
+  m.pts.push(p.clone());
+  if(!m.meta)m.meta=[]; m.meta.push(meta);
+  rebuildMeasure(m);
+  if (measureMode === 'coord') {
+    current = null; // jeder Klick ist eine eigene Koordinate
+    if (!frameDefined) {
+      ensureFrame().then(() => { measures.forEach((mm) => { if (mm.type === 'coord') rebuildMeasure(mm); }); });
+    }
+  }
+}
+
+function finishMeasure() {
+  if (current) { current = null; toast('Messung abgeschlossen'); }
+}
+function removeLastPoint() {
+  if (!current || !current.pts.length) return;
+  current.pts.pop(); if(current.meta)current.meta.pop();
+  if (!current.pts.length) {
+    disposeGroup(current.group);
+    measureRoot.remove(current.group);
+    measures.splice(measures.indexOf(current), 1);
+    current = null;
+  } else {
+    rebuildMeasure(current);
+  }
+}
+function clearMeasures() {
+  measures.forEach((m) => { disposeGroup(m.group); measureRoot.remove(m.group); });
+  measures.length = 0;
+  current = null;
+  $('coordOut').textContent = '';
+}
+$('mFinish').addEventListener('click', finishMeasure);
+$('mClear').addEventListener('click', () => { clearMeasures(); toast('Messungen gelöscht'); });
+
+window.addEventListener('keydown', (e) => {
+  const tag = (e.target && e.target.tagName) || '';
+  if (tag === 'INPUT' || tag === 'SELECT' || tag === 'TEXTAREA') return;
+  if (e.key === 'Escape' && clipPickMode) setClipPick(false);
+  else if (e.key === 'Escape' || e.key === 'Enter') finishMeasure();
+  else if (e.key === 'Backspace') removeLastPoint();
+});
+
+// Größe von Punkten, Beschriftungen und Drehpunkt-Marker bleibt auf dem Bildschirm konstant
+const _camPos = new THREE.Vector3();
+function updateOverlays() {
+  const cam = renderer.xr.isPresenting ? renderer.xr.getCamera() : camera;
+  cam.getWorldPosition(_camPos);
+  if (pivot) pivotMarker.scale.setScalar(THREE.MathUtils.clamp(_camPos.distanceTo(pivot) * 0.012, 0.02, 1));
+  for (const grp of measureRoot.children) {
+    for (const o of grp.children) {
+      const d = _camPos.distanceTo(o.position);
+      if (o.userData.pt) o.scale.setScalar(THREE.MathUtils.clamp(d * 0.008, 0.01, 0.5));
+      else if (o.userData.label) { const k = Math.max(d * 0.04, 0.02); o.scale.set(k * 6, k, 1); }
+    }
+  }
+}
+
+// ---------- IFC-Einheiten und Georeferenzierung ----------
+const SI_PREFIX={KILO:1e3,HECTO:1e2,DECA:1e1,DECI:1e-1,CENTI:1e-2,MILLI:1e-3,MICRO:1e-6,NANO:1e-9};
+function enumText(v){return valueToString(v).replace(/^\.|\.$/g,'').toUpperCase();}
+function readUnitAndGeoref(m){
+  try{const ids=ifcApi.GetLineIDsWithType(m.mid,WebIFC.IFCUNITASSIGNMENT);if(ids.size()){const ua=ifcApi.GetLine(m.mid,ids.get(0),true);for(const u of ua.Units||[]){if(enumText(u.UnitType)!=='LENGTHUNIT')continue;const pr=enumText(u.Prefix);m.unitScale=SI_PREFIX[pr]||1;m.unitName=pr==='MILLI'?'mm':pr==='CENTI'?'cm':'m';break;}}}catch(e){console.warn('Einheit',e);}
+  try{if(WebIFC.IFCPROJECTEDCRS){const ids=ifcApi.GetLineIDsWithType(m.mid,WebIFC.IFCPROJECTEDCRS);if(ids.size()){const l=ifcApi.GetLine(m.mid,ids.get(0),true);m.georef.crs=valueToString(l.Name);m.georef.verticalDatum=valueToString(l.VerticalDatum);}}if(WebIFC.IFCMAPCONVERSION){const ids=ifcApi.GetLineIDsWithType(m.mid,WebIFC.IFCMAPCONVERSION);if(ids.size()){const l=ifcApi.GetLine(m.mid,ids.get(0),true);['Eastings','Northings','OrthogonalHeight','XAxisAbscissa','XAxisOrdinate','Scale'].forEach(k=>m.georef[k]=parseFloat(valueToString(l[k])));}}}catch(e){console.warn('Georeferenzierung',e);}
+}
+function scaledMatrix(a,f){const r=Array.from(a);r[12]*=f;r[13]*=f;r[14]*=f;return r;}
+
+// ---------- Modelle laden, entfernen ----------
+function summaryText() {
+  return `${models.length} Modell${models.length === 1 ? '' : 'e'}, ${els.length} Bauteile geladen.`;
+}
+
+function disposeModel(m) {
+  m.group.traverse((o)=>{if(o.geometry)o.geometry.dispose();const i=pickables.indexOf(o);if(i>=0)pickables.splice(i,1);});
+  modelRoot.remove(m.group);
+  try { ifcApi.CloseModel(m.mid); } catch (e) { /* ignorieren */ }
+}
+
+function clearAll() {
+  deselect();
+  clearPivot();
+  clearMeasures();
+  for (const m of models) disposeModel(m);
+  models.length = 0;
+  els = [];
+  materialCache.forEach((mat) => mat.dispose());
+  materialCache.clear();
+  typeVis.clear();
+  storeyVis.clear();
+  hidden.clear();
+  isolate = null;
+  matches = [];
+  frameOffset = null;
+  frameDefined = false;
+  $('typeList').replaceChildren();
+  $('storeyList').replaceChildren();
+  $('results').replaceChildren();
+  $('searchInfo').textContent = '';
+  $('visInfo').textContent = '';
+  buildModelList();
+}
+
+async function addModel(file, first) {
+  const m = {
+    idx: nextIdx++, name: file.name, file, mid: -1, group: new THREE.Group(),
+    elements: new Map(), relMap: new Map(), psetCache: new Map(),
+    storeyInfo: new Map(), containerOf: new Map(), parentOf: new Map(),
+    offset: null, offsetState: 'unknown', shown: true, manual: new THREE.Vector3(), unitScale:1, unitName:'m', georef:{},
+  };
+  setStatus(`Lese ${file.name} …`);
+  const data = new Uint8Array(await file.arrayBuffer());
+  await initIfc();
+  setStatus(`Verarbeite ${file.name} (kann bei grossen Modellen dauern) …`);
+  await tick();
+
+  m.mid = ifcApi.OpenModel(data, { COORDINATE_TO_ORIGIN: true });
+  readUnitAndGeoref(m);
+  let meshCount = 0;
+
+  ifcApi.StreamAllMeshes(m.mid, (flatMesh) => {
+    const expressID = flatMesh.expressID;
+    const geoms = flatMesh.geometries;
+    let el = m.elements.get(expressID);
+    if (!el) { el = { m, id: expressID, meshes: [], info: null }; m.elements.set(expressID, el); }
+    for (let i = 0; i < geoms.size(); i++) {
+      const pg = geoms.get(i);
+      const g = ifcApi.GetGeometry(m.mid, pg.geometryExpressID);
+      const verts = ifcApi.GetVertexArray(g.GetVertexData(), g.GetVertexDataSize());
+      const idx = ifcApi.GetIndexArray(g.GetIndexData(), g.GetIndexDataSize());
+
+      // Kopien anlegen (die Arrays zeigen auf den WASM-Speicher)
+      const sv=new Float32Array(verts);
+      const ib=new THREE.InterleavedBuffer(sv,6);
+      const geo = new THREE.BufferGeometry();
+      geo.setAttribute('position', new THREE.InterleavedBufferAttribute(ib, 3, 0));
+      geo.setAttribute('normal', new THREE.InterleavedBufferAttribute(ib, 3, 3));
+      geo.setIndex(new THREE.BufferAttribute(new Uint32Array(idx), 1));
+
+      const mat = getMaterial(pg.color);
+      const mesh = new THREE.Mesh(geo, mat);
+      mesh.matrix.fromArray(pg.flatTransformation);
+      mesh.matrixAutoUpdate = false;
+      mesh.userData.el = el;
+      mesh.userData.origMat = mat;
+      mesh.userData.transparent = mat.transparent;
+      m.group.add(mesh);
+      pickables.push(mesh);
+      el.meshes.push(mesh);
+      meshCount++;
+      g.delete();
+    }
+  });
+
+  models.push(m);
+  modelRoot.add(m.group);
+
+  setStatus('Lese Eigenschaften und Struktur …');
+  await tick();
+  buildRelationMap(m);
+
+  if (first) {
+    applyOrientation(); // ausrichten, mittig setzen, Kamera und VR-Startpunkt
+  } else {
+    // zum Bezugsmodell positionieren
+    await ensureFrame();
+    await ensureOffset(m);
+    placeModel(m);
+    if (!m.offset || !frameOffset) {
+      toast('Koordinaten nicht ermittelbar: Modell liegt am Ursprung. Versatz ggf. von Hand setzen.', 6000);
+    }
+  }
+
+  await indexElements(m);
+  rebuildEls();
+  buildFilters();
+  applyVisibility();
+  buildModelList();
+
+  if (!first) {
+    recomputeBox();
+    recomputeClipRanges();
+    updateClip();
+    frameModel();
+  }
+  setStatus(`${summaryText()} (${m.name}: ${m.elements.size} Bauteile, ${meshCount} Meshes)`);if(pendingProjectState)applyProject();
+}
+
+async function loadFirst(file) {
+  try {
+    await initIfc();
+    clearAll();
+    await addModel(file, true);
+  } catch (err) {
+    console.error(err);
+    setStatus('Fehler beim Laden: ' + (err && err.message ? err.message : err));
+  }
+}
+
+async function loadMore(files) {
+  for (const f of files) {
+    try {
+      await initIfc();
+      await addModel(f, !hasModel());
+    } catch (err) {
+      console.error(err);
+      setStatus(`Fehler beim Laden von ${f.name}: ` + (err && err.message ? err.message : err));
+    }
+  }
+}
+
+$('file').addEventListener('change', (e) => {
+  const f = e.target.files && e.target.files[0];
+  if (f) loadFirst(f);
+  e.target.value = '';
+});
+$('fileAdd').addEventListener('change', (e) => {
+  const fs = [...(e.target.files || [])];
+  if (fs.length) loadMore(fs);
+  e.target.value = '';
+});
+
+function removeModel(m) {
+  if (selected && selected.m === m) { deselect(); hideInfoDesktop(); panel.visible = false; }
+  for (const el of m.elements.values()) { hidden.delete(el); if (isolate) isolate.delete(el); }
+  if (isolate && isolate.size === 0) isolate = null;
+  matches = matches.filter((el) => el.m !== m);
+  disposeModel(m);
+  models.splice(models.indexOf(m), 1);
+  if (!models.length) { clearAll(); setStatus('Alle Modelle entfernt.'); return; }
+  rebuildEls();
+  buildFilters();
+  applyVisibility();
+  buildModelList();
+  runSearch();
+  recomputeBox();
+  recomputeClipRanges();
+  updateClip();
+  setStatus(summaryText());
+}
+
+function buildModelList() {
+  const list = $('modelList');
+  list.replaceChildren();
+  models.forEach((m) => {
+    const row = document.createElement('div');
+    row.className = 'mrow';
+
+    const head = document.createElement('label');
+    head.className = 'mhead';
+    const cb = document.createElement('input');
+    cb.type = 'checkbox';
+    cb.checked = m.shown;
+    cb.addEventListener('change', () => {
+      m.shown = cb.checked;
+      m.group.visible = m.shown;
+      recomputeBox();
+      recomputeClipRanges();
+      updateClip();
+      applyVisibility();
+    });
+    const nm = document.createElement('span');
+    nm.textContent = `${m.name} (${m.elements.size})`;
+    nm.title = m.name;
+    head.append(cb, nm);
+
+    const st = document.createElement('div');
+    st.className = 'small';
+    st.textContent = `Einheit ${m.unitName} → m${m.georef.crs?' · CRS '+m.georef.crs:''} · ` + (m.offsetState === 'ok' ? 'Originalkoordinaten ermittelt'
+      : m.offsetState === 'failed' ? 'Koordinaten nicht ermittelbar (liegt am Ursprung)'
+        : 'Koordinaten werden bei Bedarf berechnet');
+
+    const btns = document.createElement('div');
+    btns.className = 'row';
+    const bz = document.createElement('button');
+    bz.textContent = 'Zoom';
+    bz.addEventListener('click', () => {
+      const b = new THREE.Box3();
+      modelRoot.updateMatrixWorld(true);
+      b.expandByObject(m.group);
+      zoomToBox(b);
+    });
+    const br = document.createElement('button');
+    br.textContent = 'Entfernen';
+    br.addEventListener('click', () => removeModel(m));
+    btns.append(bz, br);
+
+    const det = document.createElement('details');
+    const sum = document.createElement('summary');
+    sum.textContent = 'Versatz von Hand (m, IFC-Achsen)';
+    const inRow = document.createElement('div');
+    inRow.className = 'row';
+    const ins = ['X', 'Y', 'Z'].map((lab, i) => {
+      const inp = document.createElement('input');
+      inp.type = 'number';
+      inp.step = '0.1';
+      inp.title = 'Versatz ' + lab;
+      inp.value = String([m.manual.x, m.manual.y, m.manual.z][i]);
+      return inp;
+    });
+    ins.forEach((inp) => inp.addEventListener('change', () => {
+      m.manual.set(+ins[0].value || 0, +ins[1].value || 0, +ins[2].value || 0);
+      placeModel(m);
+      recomputeBox();
+      recomputeClipRanges();
+      updateClip();
+    }));
+    inRow.append(...ins);
+    det.append(sum, inRow);
+
+    row.append(head, st, btns, det);
+    list.appendChild(row);
+  });
+}
+
+// ---------- Eigenschaften ----------
+function refIds(arr) {
+  const a = Array.isArray(arr) ? arr : [arr];
+  return a.map((d) => d && d.value).filter((v) => v !== undefined && v !== null);
+}
+
+function buildRelationMap(m) {
+  const add = (oid, defIds) => {
+    if (!m.relMap.has(oid)) m.relMap.set(oid, []);
+    m.relMap.get(oid).push(...defIds);
+  };
+  try {
+    const ids = ifcApi.GetLineIDsWithType(m.mid, WebIFC.IFCRELDEFINESBYPROPERTIES);
+    for (let i = 0; i < ids.size(); i++) {
+      const rel = ifcApi.GetLine(m.mid, ids.get(i));
+      const defIds = refIds(rel.RelatingPropertyDefinition);
+      for (const o of rel.RelatedObjects || []) {
+        if (o && o.value !== undefined) add(o.value, defIds);
+      }
+    }
+  } catch (e) {
+    console.warn('Property-Beziehungen konnten nicht gelesen werden', e);
+  }
+  // Typ-Eigenschaften (IfcRelDefinesByType): kommen nach den direkten Eigenschaften
+  try {
+    const typeDefs = new Map();
+    const ids = ifcApi.GetLineIDsWithType(m.mid, WebIFC.IFCRELDEFINESBYTYPE);
+    for (let i = 0; i < ids.size(); i++) {
+      const rel = ifcApi.GetLine(m.mid, ids.get(i));
+      const t = rel.RelatingType && rel.RelatingType.value;
+      if (t === undefined || t === null) continue;
+      if (!typeDefs.has(t)) {
+        let defs = [];
+        try {
+          const tl = ifcApi.GetLine(m.mid, t);
+          if (tl && tl.HasPropertySets) defs = refIds(tl.HasPropertySets);
+        } catch (e) { /* ignorieren */ }
+        typeDefs.set(t, defs);
+      }
+      const defs = typeDefs.get(t);
+      if (!defs.length) continue;
+      for (const o of rel.RelatedObjects || []) {
+        if (o && o.value !== undefined) add(o.value, defs);
+      }
+    }
+  } catch (e) {
+    console.warn('Typ-Beziehungen konnten nicht gelesen werden', e);
+  }
+}
+
+function valueToString(v) {
+  if (v === null || v === undefined) return '';
+  if (Array.isArray(v)) return v.map(valueToString).join(', ');
+  if (typeof v === 'object') return 'value' in v ? valueToString(v.value) : '';
+  return String(v);
+}
+
+function propValue(p) {
+  const keys = ['NominalValue', 'LengthValue', 'AreaValue', 'VolumeValue', 'CountValue',
+    'WeightValue', 'TimeValue', 'EnumerationValues', 'ListValues'];
+  for (const k of keys) {
+    if (p[k] !== undefined && p[k] !== null) return valueToString(p[k]);
+  }
+  return '';
+}
+
+function getPset(m, defId) {
+  if (m.psetCache.has(defId)) return m.psetCache.get(defId);
+  let res = null;
+  try {
+    const line = ifcApi.GetLine(m.mid, defId, true);
+    const props = line.HasProperties || line.Quantities || [];
+    res = {
+      name: valueToString(line.Name) || 'Eigenschaften',
+      items: props
+        .filter((p) => p && p.Name)
+        .map((p) => ({ k: valueToString(p.Name), v: propValue(p) })),
+    };
+  } catch (e) {
+    res = null;
+  }
+  m.psetCache.set(defId, res);
+  return res;
+}
+
+function typeLabel(code) {
+  try { return ifcApi.GetNameFromTypeCode(code); } catch (e) { return String(code); }
+}
+
+function describe(el) {
+  const m = el.m;
+  const out = [];
+  let line = null;
+  try { line = ifcApi.GetLine(m.mid, el.id); } catch (e) { /* ignorieren */ }
+  const val = (x) => valueToString(x) || '–';
+  if (models.length > 1) out.push({ k: 'Modell', v: m.name });
+  out.push({ k: 'Name', v: line ? val(line.Name) : '–' });
+  out.push({ k: 'Typ', v: line ? typeLabel(line.type) : '–' });
+  out.push({ k: 'GlobalId', v: line ? val(line.GlobalId) : '–' });
+  out.push({ k: 'Express-ID', v: String(el.id) });
+  if (el.info) out.push({ k: 'Geschoss', v: el.info.storeyName });
+  if (line && line.ObjectType) out.push({ k: 'ObjectType', v: val(line.ObjectType) });
+  if (line && line.Tag) out.push({ k: 'Tag', v: val(line.Tag) });
+  for (const d of new Set(m.relMap.get(el.id) || [])) {
+    const ps = getPset(m, d);
+    if (!ps) continue;
+    out.push({ section: ps.name });
+    for (const it of ps.items) out.push(it);
+  }
+  return out;
+}
+
+// ---------- Typen, Geschosse (Index) ----------
+function buildSpatialMaps(m) {
+  m.storeyInfo.clear(); m.containerOf.clear(); m.parentOf.clear();
+  try {
+    const sids = ifcApi.GetLineIDsWithType(m.mid, WebIFC.IFCBUILDINGSTOREY);
+    for (let i = 0; i < sids.size(); i++) {
+      const id = sids.get(i);
+      const l = ifcApi.GetLine(m.mid, id);
+      const el = parseFloat(valueToString(l.Elevation));
+      m.storeyInfo.set(id, { name: valueToString(l.Name) || `Geschoss ${id}`, elevation: Number.isFinite(el) ? el : NaN });
+    }
+    const cids = ifcApi.GetLineIDsWithType(m.mid, WebIFC.IFCRELCONTAINEDINSPATIALSTRUCTURE);
+    for (let i = 0; i < cids.size(); i++) {
+      const rel = ifcApi.GetLine(m.mid, cids.get(i));
+      const s = rel.RelatingStructure && rel.RelatingStructure.value;
+      if (s === undefined) continue;
+      for (const e of rel.RelatedElements || []) if (e && e.value !== undefined) m.containerOf.set(e.value, s);
+    }
+    const aids = ifcApi.GetLineIDsWithType(m.mid, WebIFC.IFCRELAGGREGATES);
+    for (let i = 0; i < aids.size(); i++) {
+      const rel = ifcApi.GetLine(m.mid, aids.get(i));
+      const p = rel.RelatingObject && rel.RelatingObject.value;
+      if (p === undefined) continue;
+      for (const c of rel.RelatedObjects || []) if (c && c.value !== undefined) m.parentOf.set(c.value, p);
+    }
+  } catch (e) {
+    console.warn('Raumstruktur konnte nicht gelesen werden', e);
+  }
+}
+
+function resolveStorey(m, id) {
+  const seen = new Set();
+  let cur = id;
+  while (cur !== undefined && !seen.has(cur)) {
+    seen.add(cur);
+    if (m.storeyInfo.has(cur)) return cur;
+    const c = m.containerOf.get(cur);
+    cur = c !== undefined ? c : m.parentOf.get(cur);
+  }
+  return null;
+}
+
+async function indexElements(m) {
+  buildSpatialMaps(m);
+  const list = [...m.elements.values()];
+  for (let i = 0; i < list.length; i++) {
+    const el = list[i];
+    let line = null;
+    try { line = ifcApi.GetLine(m.mid, el.id); } catch (e) { /* ignorieren */ }
+    const sid = resolveStorey(m, el.id);
+    const si = sid === null ? null : m.storeyInfo.get(sid);
+    el.info = {
+      typeName: line ? typeLabel(line.type) : 'UNBEKANNT',
+      name: line ? valueToString(line.Name) : '',
+      gid: line ? valueToString(line.GlobalId) : '',
+      objectType: line ? valueToString(line.ObjectType) : '',
+      storeyName: si ? si.name : 'Ohne Geschoss',
+      storeyElev: si ? si.elevation : NaN,
+    };
+    if (i % 1500 === 1499) { setStatus(`Indexiere ${m.name} … ${i + 1}/${list.length}`); await tick(); }
+  }
+  // Hilfsstrukturen werden nicht mehr gebraucht
+  m.containerOf.clear(); m.parentOf.clear();
+}
+
+function fillList(container, entries, visMap) {
+  container.replaceChildren();
+  for (const [key, label, count] of entries) {
+    const row = document.createElement('label');
+    const cb = document.createElement('input');
+    cb.type = 'checkbox';
+    cb.checked = visMap.get(key) !== false;
+    cb.dataset.key = key;
+    cb.addEventListener('change', () => { visMap.set(key, cb.checked); applyVisibility(); });
+    const sp = document.createElement('span');
+    sp.textContent = `${label} (${count})`;
+    row.append(cb, sp);
+    container.appendChild(row);
+  }
+}
+
+function setAll(container, visMap, value) {
+  container.querySelectorAll('input').forEach((cb) => { cb.checked = value; visMap.set(cb.dataset.key, value); });
+  applyVisibility();
+}
+
+function buildFilters() {
+  const tc = new Map(), sc = new Map(), selev = new Map();
+  for (const el of els) {
+    const info = el.info;
+    if (!info) continue;
+    tc.set(info.typeName, (tc.get(info.typeName) || 0) + 1);
+    sc.set(info.storeyName, (sc.get(info.storeyName) || 0) + 1);
+    if (Number.isFinite(info.storeyElev)) {
+      selev.set(info.storeyName, Math.min(selev.has(info.storeyName) ? selev.get(info.storeyName) : Infinity, info.storeyElev));
+    }
+  }
+  const types = [...tc.entries()].sort((a, b) => b[1] - a[1]).map(([k, c]) => [k, k, c]);
+  const storeys = [...sc.entries()]
+    .sort((a, b) => {
+      if (a[0] === 'Ohne Geschoss') return 1;
+      if (b[0] === 'Ohne Geschoss') return -1;
+      const ea = selev.get(a[0]), eb = selev.get(b[0]);
+      if (ea === undefined || eb === undefined) return a[0].localeCompare(b[0], 'de', { numeric: true });
+      return ea - eb;
+    })
+    .map(([k, c]) => [k, k, c]);
+  fillList($('typeList'), types, typeVis);
+  fillList($('storeyList'), storeys, storeyVis);
+}
+
+function applyVisibility() {
+  let vis = 0;
+  for (const el of els) {
+    const info = el.info;
+    let v = true;
+    if (info) v = typeVis.get(info.typeName) !== false && storeyVis.get(info.storeyName) !== false;
+    if (v && hidden.has(el)) v = false;
+    if (v && isolate && !isolate.has(el)) v = false;
+    for (const mesh of el.meshes) mesh.visible = v;
+    if (v && el.m.shown) vis++;
+  }
+  $('visInfo').textContent = `${vis} von ${els.length} Bauteilen sichtbar`;
+}
+
+$('typeAllOn').addEventListener('click', () => setAll($('typeList'), typeVis, true));
+$('typeAllOff').addEventListener('click', () => setAll($('typeList'), typeVis, false));
+$('storeyAllOn').addEventListener('click', () => setAll($('storeyList'), storeyVis, true));
+$('storeyAllOff').addEventListener('click', () => setAll($('storeyList'), storeyVis, false));
+$('hideSel').addEventListener('click', () => {
+  if (!selected) { toast('Erst ein Bauteil anklicken'); return; }
+  hidden.add(selected);
+  deselect();
+  hideInfoDesktop();
+  applyVisibility();
+});
+$('showAll').addEventListener('click', () => {
+  hidden.clear();
+  isolate = null;
+  typeVis.clear(); storeyVis.clear();
+  document.querySelectorAll('#typeList input, #storeyList input').forEach((cb) => { cb.checked = true; });
+  applyVisibility();
+});
+
+// ---------- Suche ----------
+let matches = [];
+let searchTimer = null;
+
+function runSearch() {
+  const q = $('search').value.trim().toLowerCase();
+  const res = $('results');
+  res.replaceChildren();
+  matches = [];
+  if (q.length < 2) { $('searchInfo').textContent = ''; return; }
+  for (const el of els) {
+    const info = el.info;
+    if (info && (info.name.toLowerCase().includes(q) || info.gid.toLowerCase().includes(q))) matches.push(el);
+  }
+  $('searchInfo').textContent = `${matches.length} Treffer` + (matches.length > 60 ? ' (die ersten 60 werden gelistet)' : '');
+  matches.slice(0, 60).forEach((el) => {
+    const b = document.createElement('button');
+    b.textContent = `${el.info.name || '(ohne Name)'} – ${el.info.typeName}` + (models.length > 1 ? ` [${el.m.name}]` : '');
+    b.title = el.info.gid;
+    b.addEventListener('click', () => { select(el); zoomToElement(el); });
+    res.appendChild(b);
+  });
+}
+$('search').addEventListener('input', () => { clearTimeout(searchTimer); searchTimer = setTimeout(runSearch, 200); });
+$('isoMatches').addEventListener('click', () => {
+  if (!matches.length) { toast('Keine Treffer zum Isolieren'); return; }
+  isolate = new Set(matches);
+  applyVisibility();
+});
+$('isoOff').addEventListener('click', () => { isolate = null; applyVisibility(); });
+
+function zoomToElement(el) {
+  if (!el.meshes.length) return;
+  const box = new THREE.Box3();
+  modelRoot.updateMatrixWorld(true);
+  el.meshes.forEach((mesh) => box.expandByObject(mesh));
+  zoomToBox(box);
+}
+
+// ---------- Projektzustand und Ansichten ----------
+let savedViews=[],pendingProjectState=null;
+function currentView(name){return{name,camera:camera.position.toArray(),target:controls.target.toArray(),rig:rig.position.toArray(),rigRot:[rig.rotation.x,rig.rotation.y,rig.rotation.z]};}
+function refreshViews(){const x=$('viewList');x.replaceChildren(new Option('Ansicht wählen',''));savedViews.forEach((v,i)=>x.add(new Option(v.name,String(i))));}
+function gotoView(v){if(!v)return;camera.position.fromArray(v.camera);controls.target.fromArray(v.target);if(v.rig)rig.position.fromArray(v.rig);if(v.rigRot)rig.rotation.set(...v.rigRot);controls.update();}
+$('viewSave').onclick=()=>{const n=prompt('Name der Ansicht','Ansicht '+(savedViews.length+1));if(n){savedViews.push(currentView(n));refreshViews();}};$('viewGo').onclick=()=>gotoView(savedViews[+$('viewList').value]);$('viewDelete').onclick=()=>{const i=+$('viewList').value;if(savedViews[i]){savedViews.splice(i,1);refreshViews();}};
+function getProject(){return{format:'IFC-VR-Viewer-Project',viewerVersion:'1.1.0',savedAt:new Date().toISOString(),upAxis,models:models.map(m=>({name:m.name,size:m.file.size,visible:m.shown,manual:m.manual.toArray(),unitScale:m.unitScale,crs:m.georef.crs||''})),filters:{types:Object.fromEntries(typeVis),storeys:Object.fromEntries(storeyVis),hidden:[...hidden].map(e=>({model:e.m.name,gid:e.info.gid}))},clip:{on:$('clipOn').checked,axes:clipAxes.map(a=>a.toArray()),sliders:Object.fromEntries(Object.entries(clipSliders).map(([k,v])=>[k,+v.value]))},measurements:measures.map(m=>({type:m.type,pts:m.pts.map(p=>p.toArray())})),views:savedViews,currentView:currentView('Aktuell')};}
+function downloadJson(d,n){const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([JSON.stringify(d,null,2)],{type:'application/json'}));a.download=n;a.click();setTimeout(()=>URL.revokeObjectURL(a.href),5000);}
+$('projectSave').onclick=()=>downloadJson(getProject(),'IFC_VR_Projekt.json');$('projectLoadBtn').onclick=()=>$('projectLoad').click();$('projectLoad').onchange=async e=>{try{pendingProjectState=JSON.parse(await e.target.files[0].text());applyProject();}catch(x){toast('Projektdatei ungültig',5000)}e.target.value='';};
+function applyProject(){const st=pendingProjectState;if(!st)return;if(!models.length){toast('Projekt geladen. Jetzt IFC-Dateien laden.',6000);return;}upAxis=st.upAxis||'y';for(const sm of st.models||[]){const m=models.find(x=>x.name===sm.name);if(!m)continue;m.shown=sm.visible!==false;m.group.visible=m.shown;if(sm.manual)m.manual.fromArray(sm.manual);placeModel(m);}typeVis=new Map(Object.entries(st.filters?.types||{}));storeyVis=new Map(Object.entries(st.filters?.storeys||{}));hidden.clear();for(const h of st.filters?.hidden||[]){const m=models.find(x=>x.name===h.model);if(m)for(const el of m.elements.values())if(el.info?.gid===h.gid)hidden.add(el);}buildFilters();applyVisibility();if(st.clip){$('clipOn').checked=!!st.clip.on;if(st.clip.axes)st.clip.axes.forEach((a,i)=>clipAxes[i].fromArray(a));for(const[k,v]of Object.entries(st.clip.sliders||{}))if(clipSliders[k])clipSliders[k].value=v;recomputeClipRanges();updateClip();}clearMeasures();for(const mm of st.measurements||[]){const m={type:mm.type,pts:mm.pts.map(a=>new THREE.Vector3().fromArray(a)),group:new THREE.Group()};measures.push(m);measureRoot.add(m.group);rebuildMeasure(m);}savedViews=st.views||[];refreshViews();gotoView(st.currentView);pendingProjectState=null;toast('Projektzustand wiederhergestellt');}
+
+
+// ---------- BIM2Field CSV ----------
+function downloadCsv(lines,name){const b=new Blob(['\ufeff'+lines.join('\r\n')],{type:'text/csv;charset=utf-8'}),a=document.createElement('a');a.href=URL.createObjectURL(b);a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(a.href),5000);}
+function pRow(no,w,meta={}){const p=toIfc(w),el=meta.el,inf=el&&el.info||{};return[no,meta.kind||'',el&&el.m.name||'',inf.gid||'',inf.name||'',inf.typeName||'',inf.storeyName||'',p.x.toFixed(3),p.y.toFixed(3),p.z.toFixed(3),frameOffset?'Projektkoordinaten':'Lokale Koordinaten'];}
+$('coordCsv').onclick=async()=>{if(!measures.some(m=>m.pts.length)){toast('Keine Messpunkte vorhanden');return;}await ensureFrame();let n=1,rows=[];for(const m of measures)for(let i=0;i<m.pts.length;i++)rows.push(pRow('P'+String(n++).padStart(3,'0'),m.pts[i],m.meta&&m.meta[i]||{kind:m.type}));const h=['Punkt','Fangart','Modell','GlobalId','Bauteil','IFC-Typ','Geschoss','X [m]','Y [m]','Z [m]','Koordinatenstatus'];downloadCsv([h,...rows].map(r=>r.map(csvCell).join(';')),'BIM2Field_Messpunkte.csv');toast(rows.length+' Punkte exportiert');};
+function elementVertices(el,tol=.001){modelRoot.updateMatrixWorld(true);const u=new Map(),v=new THREE.Vector3();for(const mesh of el.meshes){const pos=mesh.geometry.getAttribute('position');for(let i=0;i<pos.count;i++){v.fromBufferAttribute(pos,i).applyMatrix4(mesh.matrixWorld);const k=[v.x,v.y,v.z].map(x=>Math.round(x/tol)).join('|');if(!u.has(k))u.set(k,v.clone());}}return[...u.values()].sort((a,b)=>{const x=toIfc(a),y=toIfc(b);return x.z-y.z||x.y-y.y||x.x-y.x;});}
+$('vertexCsv').onclick=async()=>{let list=selected?[selected]:(isolate&&isolate.size?[...isolate]:[]);if(!list.length){toast('Bauteil auswählen oder Auswahl isolieren');return;}await ensureFrame();let n=1,rows=[];for(const el of list)for(const p of elementVertices(el))rows.push(pRow('P'+String(n++).padStart(3,'0'),p,{kind:'Mesh-Eckpunkt',el}));const h=['Punkt','Punktart','Modell','GlobalId','Bauteil','IFC-Typ','Geschoss','X [m]','Y [m]','Z [m]','Koordinatenstatus'];downloadCsv([h,...rows].map(r=>r.map(csvCell).join(';')),'BIM2Field_Bauteil_Eckpunkte.csv');toast(rows.length+' Eckpunkte exportiert');};
+
+// ---------- CSV-Export ----------
+$('csvBtn').addEventListener('click', async () => {
+  if (!els.length) { toast('Erst ein Modell laden'); return; }
+  const scope = $('csvScope').value;
+  let list = els;
+  if (scope === 'visible') list = els.filter((el) => el.m.shown && el.meshes[0] && el.meshes[0].visible);
+  if (scope === 'selected') {
+    if (!selected) { toast('Erst ein Bauteil anklicken'); return; }
+    list = [selected];
+  }
+  const base = ['Modell', 'GlobalId', 'Name', 'Typ', 'ObjectType', 'Geschoss', 'Express-ID'];
+  const keySet = new Set();
+  const rows = [];
+  for (let i = 0; i < list.length; i++) {
+    const el = list[i];
+    const info = el.info || {};
+    const row = new Map();
+    row.set('Modell', el.m.name);
+    row.set('GlobalId', info.gid || '');
+    row.set('Name', info.name || '');
+    row.set('Typ', info.typeName || '');
+    row.set('ObjectType', info.objectType || '');
+    row.set('Geschoss', info.storeyName || '');
+    row.set('Express-ID', String(el.id));
+    for (const d of new Set(el.m.relMap.get(el.id) || [])) {
+      const ps = getPset(el.m, d);
+      if (!ps) continue;
+      for (const it of ps.items) {
+        const key = `${ps.name}.${it.k}`;
+        if (!row.has(key)) { row.set(key, it.v); keySet.add(key); }
+      }
+    }
+    rows.push(row);
+    if (i % 500 === 499) { setStatus(`Exportiere … ${i + 1}/${list.length}`); await tick(); }
+  }
+  const cols = base.concat([...keySet].sort((a, b) => a.localeCompare(b, 'de')));
+  const lines = [cols.map(csvCell).join(';')];
+  for (const row of rows) lines.push(cols.map((c) => csvCell(row.get(c))).join(';'));
+  const blob = new Blob(['﻿' + lines.join('\r\n')], { type: 'text/csv;charset=utf-8' });
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob);
+  const baseName = models.length === 1 ? models[0].name.replace(/\.ifc$/i, '') : 'modelle';
+  a.download = `${baseName}_eigenschaften.csv`;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(a.href), 5000);
+  setStatus(`${list.length} Bauteile, ${cols.length} Spalten exportiert.`);
+});
+
+// ---------- Auswahl / Hervorhebung ----------
+const highlightMat = new THREE.MeshStandardMaterial({
+  color: 0xff7a00, emissive: 0xff4400, emissiveIntensity: 0.55, side: THREE.DoubleSide,
+  clippingPlanes: clipPlanes,
+});
+let selected = null; // el
+
+function deselect() {
+  if (selected) for (const mesh of selected.meshes) mesh.material = mesh.userData.origMat;
+  selected = null;
+}
+
+function select(el) {
+  deselect();
+  selected = el;
+  for (const mesh of el.meshes) mesh.material = highlightMat;
+  entries = describe(el);
+  page = 0;
+  showInfoDesktop();
+  if (renderer.xr.isPresenting) showPanelInVR();
+}
+
+const raycaster = new THREE.Raycaster();
+const pickables=[];
+raycaster.far = 500;
+
+function firstHit(rc) {
+  if (!hasModel()) return null;
+  // ausgeblendete oder weggeschnittene Bauteile sind nicht anklickbar
+  const hits = rc.intersectObjects(pickables, false)
+    .filter((h) => {
+      const el = h.object.userData.el;
+      return el && el.m.shown && h.object.visible && clipPlanes.every((pl) => pl.distanceToPoint(h.point) >= -1e-4);
+    });
+  if (!hits.length) return null;
+  // Durchsichtiges (Glas) nach Möglichkeit überspringen
+  return hits.find((h) => !h.object.userData.transparent) || hits[0];
+}
+
+// ---------- Desktop-Info (HTML) ----------
+let entries = [];
+let page = 0;
+
+function showInfoDesktop() {
+  if (renderer.xr.isPresenting) return;
+  elInfo.replaceChildren();
+  let table = null;
+  for (const e of entries) {
+    if (e.section) {
+      const h = document.createElement('h2');
+      h.textContent = e.section;
+      elInfo.appendChild(h);
+      table = null;
+    } else {
+      if (!table) { table = document.createElement('table'); elInfo.appendChild(table); }
+      const tr = document.createElement('tr');
+      const a = document.createElement('td'); a.textContent = e.k;
+      const b = document.createElement('td'); b.textContent = e.v;
+      tr.append(a, b);
+      table.appendChild(tr);
+    }
+  }
+  elInfo.style.display = 'block';
+}
+function hideInfoDesktop() { elInfo.style.display = 'none'; }
+
+
+renderer.domElement.addEventListener('pointermove',(e)=>{const box=$('pointPreview');if(renderer.xr.isPresenting||measureMode==='none'){box.style.display='none';return;}const n=new THREE.Vector2(e.clientX/innerWidth*2-1,-e.clientY/innerHeight*2+1);raycaster.setFromCamera(n,camera);const h=firstHit(raycaster);if(!h){box.style.display='none';snapMarker.visible=false;return;}const p=snappedPoint(h),q=toIfc(p);snapMarker.position.copy(p);snapMarker.visible=true;box.textContent=`${lastSnapKind} | X ${q.x.toFixed(3)} Y ${q.y.toFixed(3)} Z ${q.z.toFixed(3)}`;box.style.left=(e.clientX+14)+'px';box.style.top=(e.clientY+14)+'px';box.style.display='block';});
+renderer.domElement.addEventListener('pointerleave',()=>{$('pointPreview').style.display='none';snapMarker.visible=false;});
+
+// Desktop-Klick (nur wenn die Maus nicht gezogen wurde)
+let downPos = null;
+renderer.domElement.addEventListener('pointerdown', (e) => { downPos = [e.clientX, e.clientY]; });
+renderer.domElement.addEventListener('pointerup', (e) => {
+  if (renderer.xr.isPresenting || !downPos) return;
+  if (Math.hypot(e.clientX - downPos[0], e.clientY - downPos[1]) > 5) return;
+  const ndc = new THREE.Vector2(
+    (e.clientX / window.innerWidth) * 2 - 1,
+    -(e.clientY / window.innerHeight) * 2 + 1,
+  );
+  raycaster.setFromCamera(ndc, camera);
+  const hit = firstHit(raycaster);
+  if (clipPickMode) { if (hit) alignClipToHit(hit, raycaster.ray.direction); return; }
+  if(measureMode!=='none'){if(hit){const p=snappedPoint(hit);showSnap(p);addMeasurePoint(p,{kind:lastSnapKind,el:hit.object.userData.el});}return;}
+  if (!hit) { deselect(); hideInfoDesktop(); return; }
+  // Geklickter Punkt wird zum Drehpunkt, das Bauteil wird angewählt
+  setPivot(hit.point);
+  flyTargetTo(hit.point);
+  select(hit.object.userData.el);
+});
+
+// ---------- VR-Panel (Canvas-Textur) ----------
+const PW = 768, PH = 1024, LH = 34, TOP = 84, LINES = 25;
+const panelCanvas = document.createElement('canvas');
+panelCanvas.width = PW; panelCanvas.height = PH;
+const pctx = panelCanvas.getContext('2d');
+const panelTex = new THREE.CanvasTexture(panelCanvas);
+panelTex.colorSpace = THREE.SRGBColorSpace;
+const panel = new THREE.Mesh(
+  new THREE.PlaneGeometry(0.6, 0.8),
+  new THREE.MeshBasicMaterial({ map: panelTex, side: THREE.DoubleSide, transparent: true, depthTest: false }),
+);
+panel.renderOrder = 999;
+panel.visible = false;
+scene.add(panel);
+
+function fit(ctx, text, maxW) {
+  if (ctx.measureText(text).width <= maxW) return text;
+  while (text.length > 1 && ctx.measureText(text + '…').width > maxW) text = text.slice(0, -1);
+  return text + '…';
+}
+
+function drawPanel() {
+  const c = pctx;
+  c.clearRect(0, 0, PW, PH);
+  c.fillStyle = 'rgba(18,22,30,0.95)';
+  c.fillRect(0, 0, PW, PH);
+  c.fillStyle = '#ff9a3c';
+  c.fillRect(0, 0, PW, 6);
+
+  const pages = Math.max(1, Math.ceil(entries.length / LINES));
+  page = ((page % pages) + pages) % pages;
+
+  c.textBaseline = 'middle';
+  c.textAlign = 'left';
+  c.font = 'bold 30px sans-serif';
+  c.fillStyle = '#ffffff';
+  c.fillText('Bauteil-Eigenschaften', 20, 44);
+  c.font = '22px sans-serif';
+  c.fillStyle = '#9fb4c8';
+  c.textAlign = 'right';
+  c.fillText(`Seite ${page + 1}/${pages}`, PW - 20, 44);
+  c.textAlign = 'left';
+
+  const slice = entries.slice(page * LINES, page * LINES + LINES);
+  slice.forEach((e, i) => {
+    const y = TOP + i * LH + LH / 2;
+    if (e.section) {
+      c.font = 'bold 26px sans-serif';
+      c.fillStyle = '#ff9a3c';
+      c.fillText(fit(c, e.section, PW - 40), 20, y);
+    } else {
+      c.font = '24px sans-serif';
+      c.fillStyle = '#9fb4c8';
+      c.fillText(fit(c, e.k, 290), 20, y);
+      c.fillStyle = '#ffffff';
+      c.fillText(fit(c, e.v, PW - 350), 330, y);
+    }
+  });
+
+  c.font = '20px sans-serif';
+  c.fillStyle = '#7d8a99';
+  c.fillText('A: nächste Seite    B: Panel aus/an', 20, PH - 28);
+  panelTex.needsUpdate = true;
+}
+
+const _p = new THREE.Vector3();
+const _d = new THREE.Vector3();
+function showPanelInVR() {
+  const cam = renderer.xr.getCamera();
+  cam.getWorldPosition(_p);
+  cam.getWorldDirection(_d);
+  _d.y = 0;
+  if (_d.lengthSq() < 1e-6) _d.set(0, 0, -1);
+  _d.normalize();
+  panel.position.copy(_p).addScaledVector(_d, 1.0);
+  panel.position.y = _p.y - 0.05;
+  panel.lookAt(_p.x, panel.position.y, _p.z);
+  drawPanel();
+  panel.visible = true;
+}
+
+// ---------- VR-Geschossmenü ----------
+const storeyCanvas=document.createElement('canvas');storeyCanvas.width=640;storeyCanvas.height=768;const storeyTex=new THREE.CanvasTexture(storeyCanvas);storeyTex.colorSpace=THREE.SRGBColorSpace;const storeyPanel=new THREE.Mesh(new THREE.PlaneGeometry(.62,.74),new THREE.MeshBasicMaterial({map:storeyTex,transparent:true,side:THREE.DoubleSide,depthTest:false}));storeyPanel.visible=false;storeyPanel.renderOrder=1002;scene.add(storeyPanel);let vrStoreys=[];
+function drawStoreyPanel(){const c=storeyCanvas.getContext('2d');c.clearRect(0,0,640,768);c.fillStyle='rgba(18,22,30,.96)';c.fillRect(0,0,640,768);c.fillStyle='#ff9a3c';c.fillRect(0,0,640,7);c.fillStyle='#fff';c.font='bold 34px sans-serif';c.fillText('Geschoss wählen',28,55);vrStoreys=[...new Set(els.map(e=>e.info&&e.info.storeyName).filter(Boolean))].sort((a,b)=>a.localeCompare(b,'de',{numeric:true})).slice(0,12);c.font='28px sans-serif';vrStoreys.forEach((n,i)=>{const y=96+i*52;c.fillStyle=i%2?'#222a36':'#2b3442';c.fillRect(20,y-34,600,44);c.fillStyle='#fff';c.fillText(n,35,y-3);});c.fillStyle='#9fb4c8';c.font='21px sans-serif';c.fillText('Controller-Strahl + Trigger',28,742);storeyTex.needsUpdate=true;}
+function showStoreyMenu(){drawStoreyPanel();const cam=renderer.xr.getCamera();cam.getWorldPosition(_p);cam.getWorldDirection(_d);_d.y=0;if(_d.lengthSq()<1e-6)_d.set(0,0,-1);_d.normalize();storeyPanel.position.copy(_p).addScaledVector(_d,1.15);storeyPanel.position.y=_p.y;storeyPanel.lookAt(_p.x,storeyPanel.position.y,_p.z);storeyPanel.visible=true;}
+function jumpToStorey(name){const box=new THREE.Box3();modelRoot.updateMatrixWorld(true);for(const el of els)if(el.info&&el.info.storeyName===name)for(const mesh of el.meshes)box.expandByObject(mesh);if(box.isEmpty())return;const target=box.getCenter(new THREE.Vector3());target.y=box.min.y+1.65;const cam=renderer.xr.getCamera();cam.getWorldPosition(_head);rig.position.add(target.sub(_head));storeyPanel.visible=false;clearPivot();toast('Geschoss: '+name);}
+function pickStoreyMenu(controller){if(!storeyPanel.visible)return false;tempMatrix.identity().extractRotation(controller.matrixWorld);const rc=new THREE.Raycaster();rc.ray.origin.setFromMatrixPosition(controller.matrixWorld);rc.ray.direction.set(0,0,-1).applyMatrix4(tempMatrix);const h=rc.intersectObject(storeyPanel,false)[0];if(!h||!h.uv)return false;const py=(1-h.uv.y)*768,idx=Math.floor((py-62)/52);if(idx>=0&&idx<vrStoreys.length){jumpToStorey(vrStoreys[idx]);return true;}return false;}
+
+// ---------- VR-Controller ----------
+const tempMatrix = new THREE.Matrix4();
+const controllerFactory = new XRControllerModelFactory();
+
+// Rechter Controller: Trigger setzt den Drehpunkt (im Messmodus einen Messpunkt).
+// Linker Controller: Trigger zeigt die Eigenschaften des Bauteils.
+function onSelectStart(event) {
+  const controller = event.target;
+  tempMatrix.identity().extractRotation(controller.matrixWorld);
+  raycaster.ray.origin.setFromMatrixPosition(controller.matrixWorld);
+  raycaster.ray.direction.set(0, 0, -1).applyMatrix4(tempMatrix);
+  if(pickStoreyMenu(controller))return;
+  const hit=firstHit(raycaster);
+  if (controller.userData.hand === 'right') {
+    if(measureMode!=='none'){if(hit){const p=snappedPoint(hit);showSnap(p);addMeasurePoint(p,{kind:lastSnapKind,el:hit.object.userData.el});}}
+    else if (hit) setPivot(hit.point);
+    else clearPivot();
+  } else if (hit) {
+    select(hit.object.userData.el);
+  } else {
+    deselect();
+    panel.visible = false;
+  }
+}
+
+for (let i = 0; i < 2; i++) {
+  const controller = renderer.xr.getController(i);
+  controller.addEventListener('selectstart', onSelectStart);
+  const ray = new THREE.Line(
+    new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(0, 0, 0), new THREE.Vector3(0, 0, -1)]),
+    new THREE.LineBasicMaterial({ color: 0xffffff }),
+  );
+  ray.scale.z = 8;
+  // Strahlfarbe zeigt die Funktion: rechts orange = Drehpunkt/Messen, links blau = Eigenschaften
+  controller.addEventListener('connected', (e) => {
+    const hand = e.data && e.data.handedness;
+    controller.userData.hand = hand;
+    ray.material.color.set(hand === 'right' ? 0xff9a3c : 0x4fc3f7);
+  });
+  controller.add(ray);
+  rig.add(controller);
+
+  const grip = renderer.xr.getControllerGrip(i);
+  grip.add(controllerFactory.createControllerModel(grip));
+  rig.add(grip);
+}
+
+renderer.xr.addEventListener('sessionstart', () => {
+  controls.enabled = false;
+  clearPivot();
+  rig.position.copy(startPos);
+  rig.rotation.set(0, 0, 0);
+  hideInfoDesktop();
+  toast('Messmodus: ' + MODES.find((m) => m[0] === measureMode)[1] + ' (linke X-Taste wechselt)', 3500);
+});
+renderer.xr.addEventListener('sessionend', () => {
+  controls.enabled = true;
+  rig.position.set(0, 0, 0);
+  rig.rotation.set(0, 0, 0);
+  panel.visible = false;
+  toastMesh.visible = false;
+  if (selected) showInfoDesktop();
+});
+
+// ---------- VR-Steuerung (Gehen / Fliegen / Drehen) ----------
+const UP = new THREE.Vector3(0, 1, 0);
+const fwd = new THREE.Vector3();
+const rightV = new THREE.Vector3();
+const prevBtn = { left: {}, right: {}, none: {} };
+let turnLock = false;
+const DZ = 0.15;
+
+// Dreht das gesamte Rig starr um einen Punkt (Y-Achse). Aus Sicht des Nutzers
+// dreht sich dadurch das Modell um genau diesen Punkt.
+function rotateRigAbout(point, angle) {
+  const dx = rig.position.x - point.x;
+  const dz = rig.position.z - point.z;
+  const c = Math.cos(angle);
+  const s = Math.sin(angle);
+  rig.position.x = point.x + dx * c + dz * s;
+  rig.position.z = point.z - dx * s + dz * c;
+  rig.rotation.y += angle;
+}
+const _head = new THREE.Vector3();
+
+function onButton(hand, i) {
+  if (hand === 'left' && i === 4) { cycleMeasureMode(); return; }
+  if (hand === 'left' && i === 5) { clearMeasures(); toast('Messungen gelöscht'); return; }
+  if(hand==='left'&&i===1){if(storeyPanel.visible)storeyPanel.visible=false;else showStoreyMenu();return;}
+  if (hand === 'right' && i === 1) {
+    if (measureMode !== 'none') finishMeasure(); else clearPivot();
+    return;
+  }
+  if (!entries.length) return;
+  if (hand === 'right' && i === 4) { page++; drawPanel(); }
+  if (hand === 'right' && i === 5) { if (panel.visible) panel.visible = false; else showPanelInVR(); }
+}
+
+function stickAxes(gp){const a=gp.axes||[];return a.length>=4?[a[a.length-2]||0,a[a.length-1]||0]:[a[0]||0,a[1]||0];}
+function shaped(v){const a=Math.abs(v);if(a<DZ)return 0;const n=(a-DZ)/(1-DZ);return Math.sign(v)*n*n;}
+function handleXRInput(dt){const session=renderer.xr.getSession();if(!session)return;const cam=renderer.xr.getCamera();for(const src of session.inputSources){const gp=src.gamepad;if(!gp)continue;const hand=src.handedness||'none',[rx,ry]=stickAxes(gp),sx=shaped(rx),sy=shaped(ry);if(hand==='left'){if(sx||sy){const speed=(gp.buttons[3]&&gp.buttons[3].pressed?5:1.8)*dt;cam.getWorldDirection(fwd);fwd.y=0;if(fwd.lengthSq()<1e-6)fwd.set(0,0,-1);fwd.normalize();rightV.crossVectors(fwd,UP).normalize();rig.position.addScaledVector(fwd,-sy*speed).addScaledVector(rightV,sx*speed);}}else if(hand==='right'){if(sx){cam.getWorldPosition(_head);rotateRigAbout(pivot||_head,-sx*THREE.MathUtils.degToRad(38)*dt);}if(sy)rig.position.y-=sy*1.6*dt;}const pb=prevBtn[hand]||(prevBtn[hand]={});[1,4,5].forEach(i=>{const pressed=!!(gp.buttons[i]&&gp.buttons[i].pressed);if(pressed&&!pb[i])onButton(hand,i);pb[i]=pressed;});}}
+
+// ---------- Render-Schleife ----------
+const clock = new THREE.Clock();
+renderer.setAnimationLoop(() => {
+  const dt = Math.min(clock.getDelta(), 0.1);
+  if (renderer.xr.isPresenting) {
+    handleXRInput(dt);
+    if (toastMesh.visible && performance.now() > toastUntil) toastMesh.visible = false;
+  } else {
+    if (tween) {
+      tween.t = Math.min(1, tween.t + dt / 0.35);
+      const k = tween.t * tween.t * (3 - 2 * tween.t);
+      controls.target.lerpVectors(tween.from, tween.to, k);
+      if (tween.t >= 1) tween = null;
+    }
+    controls.update();
+  }
+  updateOverlays();
+  renderer.render(scene, camera);
+});
+</script>
+</body>
+</html>
